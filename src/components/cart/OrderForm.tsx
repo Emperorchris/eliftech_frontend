@@ -1,0 +1,114 @@
+'use client';
+
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
+import { useCart } from '@/context/CartContext';
+import { useRouter } from 'next/navigation';
+import api from '@/lib/api';
+import Input from '@/components/ui/Input';
+import Button from '@/components/ui/Button';
+import toast from 'react-hot-toast';
+import { useState } from 'react';
+
+const orderSchema = z.object({
+  name: z.string().min(2, 'Name must be at least 2 characters'),
+  email: z.string().email('Please enter a valid email address'),
+  phone: z.string().min(10, 'Please enter a valid phone number').regex(
+    /^\+?[\d\s()-]{10,}$/,
+    'Please enter a valid phone number'
+  ),
+  address: z.string().min(5, 'Address must be at least 5 characters'),
+});
+
+type OrderFormData = z.infer<typeof orderSchema>;
+
+export default function OrderForm() {
+  const { items, shopId, coupon, discountedPrice, clearCart } = useCart();
+  const router = useRouter();
+  const [submitting, setSubmitting] = useState(false);
+
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isValid },
+  } = useForm<OrderFormData>({
+    resolver: zodResolver(orderSchema),
+    mode: 'onChange',
+  });
+
+  const onSubmit = async (data: OrderFormData) => {
+    if (items.length === 0 || !shopId) return;
+
+    try {
+      setSubmitting(true);
+      const orderPayload = {
+        customerName: data.name,
+        email: data.email,
+        phone: data.phone,
+        address: data.address,
+        shopId,
+        items: items.map((item) => ({
+          productId: item.product.id,
+          productName: item.product.name,
+          price: item.product.price,
+          quantity: item.quantity,
+        })),
+        couponCode: coupon?.code,
+        totalPrice: discountedPrice,
+      };
+
+      const response = await api.post<{ id: string }>('/orders', orderPayload);
+      toast.success(`Order placed successfully! Order ID: ${response.data.id}`);
+      clearCart();
+      router.push('/history');
+    } catch {
+      toast.error('Failed to place order. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="bg-white rounded-xl border border-gray-200 p-6">
+      <h2 className="text-lg font-bold text-gray-900 mb-6">Customer Details</h2>
+      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <Input
+          label="Name"
+          placeholder="John Doe"
+          error={errors.name?.message}
+          {...register('name')}
+        />
+        <Input
+          label="Email"
+          type="email"
+          placeholder="john@example.com"
+          error={errors.email?.message}
+          {...register('email')}
+        />
+        <Input
+          label="Phone"
+          type="tel"
+          placeholder="+380XXXXXXXXX"
+          error={errors.phone?.message}
+          {...register('phone')}
+        />
+        <Input
+          label="Delivery Address"
+          placeholder="123 Main St, City"
+          error={errors.address?.message}
+          {...register('address')}
+        />
+        <Button
+          type="submit"
+          size="lg"
+          className="w-full"
+          loading={submitting}
+          disabled={!isValid || items.length === 0}
+        >
+          Place Order
+        </Button>
+      </form>
+    </div>
+  );
+}
