@@ -24,7 +24,7 @@ const orderSchema = z.object({
 type OrderFormData = z.infer<typeof orderSchema>;
 
 export default function OrderForm() {
-  const { items, shopId, coupon, discountedPrice, clearCart } = useCart();
+  const { items, itemsByShop, coupon, clearCart } = useCart();
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
 
@@ -38,28 +38,46 @@ export default function OrderForm() {
   });
 
   const onSubmit = async (data: OrderFormData) => {
-    if (items.length === 0 || !shopId) return;
+    if (items.length === 0) return;
 
     try {
       setSubmitting(true);
-      const orderPayload = {
-        customerName: data.name,
-        email: data.email,
-        phone: data.phone,
-        address: data.address,
-        shopId,
-        items: items.map((item) => ({
-          productId: item.product.id,
-          productName: item.product.name,
-          price: item.product.price,
-          quantity: item.quantity,
-        })),
-        couponCode: coupon?.code,
-        totalPrice: discountedPrice,
-      };
 
-      const response = await api.post<{ id: string }>('/orders', orderPayload);
-      toast.success(`Order placed successfully! Order ID: ${response.data.id}`);
+      // Create one order per shop
+      const shopEntries = Array.from(itemsByShop.entries());
+      const totalShops = shopEntries.length;
+
+      // Calculate how discount distributes across shops proportionally
+      const discountRatio = coupon ? coupon.discountPercent / 100 : 0;
+
+      const orderPromises = shopEntries.map(([shopId, shopItems]) => {
+        const shopSubtotal = shopItems.reduce(
+          (sum, item) => sum + item.product.price * item.quantity,
+          0
+        );
+        const shopTotal = coupon
+          ? shopSubtotal * (1 - discountRatio)
+          : shopSubtotal;
+
+        return api.post('/orders', {
+          customerName: data.name,
+          email: data.email,
+          phone: data.phone,
+          address: data.address,
+          shopId,
+          items: shopItems.map((item) => ({
+            productId: item.product.id,
+            quantity: item.quantity,
+          })),
+          couponCode: coupon?.code,
+          totalPrice: Math.max(0, shopTotal),
+        });
+      });
+
+      await Promise.all(orderPromises);
+
+      const shopWord = totalShops === 1 ? 'order' : 'orders';
+      toast.success(`${totalShops} ${shopWord} placed successfully!`);
       clearCart();
       router.push('/history');
     } catch {
@@ -106,7 +124,9 @@ export default function OrderForm() {
           loading={submitting}
           disabled={!isValid || items.length === 0}
         >
-          Place Order
+          {itemsByShop.size > 1
+            ? `Place ${itemsByShop.size} Orders`
+            : 'Place Order'}
         </Button>
       </form>
     </div>

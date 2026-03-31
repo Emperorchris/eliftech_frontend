@@ -25,6 +25,7 @@ export interface PaginatedProducts {
 export interface CartItem {
   product: Product;
   quantity: number;
+  shopName?: string;
 }
 
 export interface OrderItem {

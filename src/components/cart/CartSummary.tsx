@@ -5,15 +5,22 @@ import { formatPrice } from '@/lib/utils';
 import CouponInput from './CouponInput';
 
 export default function CartSummary() {
-  const { items, totalPrice, discountedPrice, coupon } = useCart();
+  const { items, itemsByShop, totalPrice, discountedPrice, coupon } = useCart();
 
   if (items.length === 0) return null;
 
   const discountAmount = totalPrice - discountedPrice;
+  const shopCount = itemsByShop.size;
 
   return (
     <div className="bg-white rounded-xl border border-gray-200 p-6 space-y-4">
       <h3 className="text-lg font-bold text-gray-900">Order Summary</h3>
+
+      {shopCount > 1 && (
+        <p className="text-sm text-indigo-600">
+          Items from {shopCount} shops — {shopCount} separate orders will be created.
+        </p>
+      )}
 
       <CouponInput />
 

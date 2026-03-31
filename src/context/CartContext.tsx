@@ -10,8 +10,6 @@ interface CartCoupon {
 
 interface CartState {
   items: CartItem[];
-  shopId: string | null;
-  shopName: string | null;
   coupon: CartCoupon | null;
 }
 
@@ -26,10 +24,8 @@ type CartAction =
 
 interface CartContextValue {
   items: CartItem[];
-  shopId: string | null;
-  shopName: string | null;
   coupon: CartCoupon | null;
-  addToCart: (product: Product, shopName?: string) => boolean;
+  addToCart: (product: Product, shopName?: string) => void;
   removeFromCart: (productId: string) => void;
   updateQuantity: (productId: string, quantity: number) => void;
   clearCart: () => void;
@@ -38,8 +34,8 @@ interface CartContextValue {
   totalPrice: number;
   discountedPrice: number;
   totalItems: number;
-  needsShopConfirmation: (product: Product) => boolean;
-  forceAddToCart: (product: Product, shopName?: string) => void;
+  /** Returns items grouped by shopId */
+  itemsByShop: Map<string, CartItem[]>;
 }
 
 const CartContext = createContext<CartContextValue | undefined>(undefined);
@@ -68,9 +64,7 @@ function cartReducer(state: CartState, action: CartAction): CartState {
 
       return {
         ...state,
-        items: [...state.items, { product, quantity: 1 }],
-        shopId: product.shopId,
-        shopName: shopName || state.shopName,
+        items: [...state.items, { product, quantity: 1, shopName }],
       };
     }
 
@@ -79,7 +73,7 @@ function cartReducer(state: CartState, action: CartAction): CartState {
         (item) => item.product.id !== action.payload
       );
       if (newItems.length === 0) {
-        return { items: [], shopId: null, shopName: null, coupon: null };
+        return { items: [], coupon: null };
       }
       return { ...state, items: newItems };
     }
@@ -91,7 +85,7 @@ function cartReducer(state: CartState, action: CartAction): CartState {
           (item) => item.product.id !== productId
         );
         if (newItems.length === 0) {
-          return { items: [], shopId: null, shopName: null, coupon: null };
+          return { items: [], coupon: null };
         }
         return { ...state, items: newItems };
       }
@@ -102,7 +96,7 @@ function cartReducer(state: CartState, action: CartAction): CartState {
     }
 
     case 'CLEAR_CART':
-      return { items: [], shopId: null, shopName: null, coupon: null };
+      return { items: [], coupon: null };
 
     case 'APPLY_COUPON':
       return { ...state, coupon: action.payload };
@@ -117,8 +111,6 @@ function cartReducer(state: CartState, action: CartAction): CartState {
 
 const initialState: CartState = {
   items: [],
-  shopId: null,
-  shopName: null,
   coupon: null,
 };
 
@@ -141,30 +133,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
     localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(state));
   }, [state]);
 
-  const needsShopConfirmation = useCallback(
-    (product: Product): boolean => {
-      return state.shopId !== null && state.shopId !== product.shopId && state.items.length > 0;
-    },
-    [state.shopId, state.items.length]
-  );
-
-  const forceAddToCart = useCallback(
+  const addToCart = useCallback(
     (product: Product, shopName?: string) => {
-      dispatch({ type: 'CLEAR_CART' });
       dispatch({ type: 'ADD_ITEM', payload: { product, shopName } });
     },
     []
-  );
-
-  const addToCart = useCallback(
-    (product: Product, shopName?: string): boolean => {
-      if (needsShopConfirmation(product)) {
-        return false;
-      }
-      dispatch({ type: 'ADD_ITEM', payload: { product, shopName } });
-      return true;
-    },
-    [needsShopConfirmation]
   );
 
   const removeFromCart = useCallback((productId: string) => {
@@ -205,11 +178,21 @@ export function CartProvider({ children }: { children: ReactNode }) {
     [state.items]
   );
 
+  const itemsByShop = useMemo(() => {
+    const map = new Map<string, CartItem[]>();
+    for (const item of state.items) {
+      const shopId = item.product.shopId;
+      if (!map.has(shopId)) {
+        map.set(shopId, []);
+      }
+      map.get(shopId)!.push(item);
+    }
+    return map;
+  }, [state.items]);
+
   const value = useMemo(
     (): CartContextValue => ({
       items: state.items,
-      shopId: state.shopId,
-      shopName: state.shopName,
       coupon: state.coupon,
       addToCart,
       removeFromCart,
@@ -220,13 +203,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
       totalPrice,
       discountedPrice,
       totalItems,
-      needsShopConfirmation,
-      forceAddToCart,
+      itemsByShop,
     }),
     [
       state.items,
-      state.shopId,
-      state.shopName,
       state.coupon,
       addToCart,
       removeFromCart,
@@ -237,8 +217,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       totalPrice,
       discountedPrice,
       totalItems,
-      needsShopConfirmation,
-      forceAddToCart,
+      itemsByShop,
     ]
   );
 
